@@ -269,13 +269,13 @@ function resolveQuotaView(quota, config, lang) {
   const used = Math.max(0, Math.min(100, 100 - remaining));
   const isRemaining = config?.quotaMode !== "used";
   const pct = isRemaining ? remaining : used;
-  const word = t(isRemaining ? "rem" : "used", lang);
+  const word = isRemaining && config?.hideRemSuffix === true ? "" : t(isRemaining ? "rem" : "used", lang);
   return {
     remaining,
     used,
     pct,
     isRemaining,
-    text: `${pct.toFixed(1)}% ${word}`,
+    text: word ? `${pct.toFixed(1)}% ${word}` : `${pct.toFixed(1)}%`,
   };
 }
 

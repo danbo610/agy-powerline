@@ -35,6 +35,8 @@ const RUNTIME_FILES = [
   "fit.js",
   "log.js",
   "payload-dump.js",
+  "pricing-data.js",
+  "pricing.js",
   "usage.js",
   "i18n.js",
   path.join("layouts", "lines.js"),
@@ -57,6 +59,8 @@ const PRIVATE_FILES = [
   // USAGE_CACHE_NAME in usage.js: tokens per day, keyed by a hash of each
   // conversation database's path.
   ".usage-cache.json",
+  // PRICING_CACHE_NAME in pricing.js: optional remote pricing feed cache.
+  ".pricing-feed.json",
   // SESSION_CACHE_NAME in session.js: start and newest mtime timestamps only.
   ".session-cache.json",
   // LOG_NAME in log.js, spelled out because log.js requires this file.

@@ -9,6 +9,7 @@ const path = require("path");
 const { formatReset, resetInSeconds, firstText, stripControl } = require("./formatters");
 const { resolveGit, resolveGitDetails } = require("./git");
 const { resolveUsage, conversationsDir } = require("./usage");
+const { loadPricingFeed, calculateEstimatedUsd } = require("./pricing");
 const { isWsl, resolveInstallDir, writeFileAtomic, PRIVATE_FILE_MODE } = require("./paths");
 const { logWarning } = require("./log");
 const { resolveLanguage, t } = require("./i18n");
@@ -420,6 +421,40 @@ function extractSession(data, config, options = {}) {
   const rawThirdPartyFiveHour = readQuota(data, "3p-5h", FIVE_HOURS, lang);
   const thirdPartyWeekly = readQuota(data, "3p-weekly", SEVEN_DAYS, lang);
 
+  const nativeCost = extractCost(data.cost);
+  const costWidget = config?.widgets?.find((widget) => widget?.id === "cost");
+  const needSessionCost = Boolean(costWidget?.estimate === true && !nativeCost);
+  const resolvedUsage = resolveUsage(config, {
+    read: options.readUsage === true,
+    conversationId: firstText(data.conversation_id),
+    needSessionCost,
+  });
+
+  let resolvedCost = nativeCost;
+  if (!resolvedCost && needSessionCost) {
+    if (resolvedUsage?.sessionUsd > 0) {
+      resolvedCost = { totalUsd: resolvedUsage.sessionUsd, subagentUsd: 0, estimated: true };
+    } else if (totalTokens > 0 && modelName) {
+      const feed = loadPricingFeed(resolveInstallDir());
+      const cacheCreateTokens = count(usage?.cache_creation_input_tokens);
+      const uncachedInput = Math.max(0, inputTokens - cacheReadTokens - cacheCreateTokens);
+      const est = calculateEstimatedUsd(
+        {
+          input: uncachedInput,
+          output: outputTokens,
+          cached: cacheReadTokens,
+          cacheWrite: cacheCreateTokens,
+          model: modelName,
+          tsSeconds: Math.floor(Date.now() / 1000),
+        },
+        feed
+      );
+      if (Number.isFinite(est) && est > 0) {
+        resolvedCost = { totalUsd: est, subagentUsd: 0, estimated: true };
+      }
+    }
+  }
+
   return {
     lang,
     os: osName,
@@ -438,7 +473,7 @@ function extractSession(data, config, options = {}) {
     hasContext: Boolean(data.context_window && typeof data.context_window === "object"),
     // Cache widgets hide without usage from the latest request.
     hasUsage: Boolean(usage && typeof usage === "object"),
-    exceeds200k: data.exceeds_200k_tokens === true,
+    exceeds200k: config?.hide200kWarning === true ? false : data.exceeds_200k_tokens === true,
     cacheRead: count(data.context_window?.current_usage?.cache_read_input_tokens),
     cacheCreate: count(data.context_window?.current_usage?.cache_creation_input_tokens),
     fiveHour: applyWeeklyEmptyZero(rawFiveHour, weekly, zeroWhenWeeklyEmpty),
@@ -466,7 +501,7 @@ function extractSession(data, config, options = {}) {
         : null,
     tasks: Math.floor(count(data.task_count)),
     pendingInputs: Math.floor(count(data.pending_input_count)),
-    cost: extractCost(data.cost),
+    cost: resolvedCost,
     // Left out in the default mode, and with Vim editing off.
     approvalMode: firstText(data.cycle_mode),
     vimMode: firstText(data.vim?.mode),
@@ -478,8 +513,8 @@ function extractSession(data, config, options = {}) {
     sandboxNet: data.sandbox?.allow_network === true,
     git,
     gitDetails,
-    // Only read when tokensToday, tokensWeek or tokensMonth is on the bar.
-    usage: resolveUsage(config, { read: options.readUsage === true }),
+    // Only read when tokensToday, tokensWeek, tokensMonth or estimated cost is on the bar.
+    usage: resolvedUsage,
     terminalWidth: terminalWidth(
       data.terminal_width ?? process.stdout.columns ?? 0,
       config?.maxWidth

@@ -3,31 +3,34 @@
 
 "use strict";
 
-// Tokens used today, over the last 7 days, and over the last 30 days, for the
-// tokensToday, tokensWeek, and tokensMonth widgets. agy keeps each conversation
-// in a SQLite database of its own; only the usage numbers, response IDs (to drop
-// duplicates) and timestamps are read from it, never a message, a model prompt or a name.
-// The field numbers and the way duplicates are dropped follow ccusage's
-// Antigravity adapter (MIT, rust/adapters/antigravity/src/parser.rs).
+// Tokens and estimated API-equivalent USD used today, over the last 7 days,
+// and over the last 30 days, plus exact per-session estimated USD for the
+// active conversation. agy keeps each conversation in a SQLite database of its
+// own; only usage numbers, model IDs, response IDs (to drop duplicates) and
+// timestamps are read from it, never a message or a prompt.
 
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { logWarning } = require("./log");
-const { writeFileAtomic, PRIVATE_FILE_MODE } = require("./paths");
+const { writeFileAtomic, PRIVATE_FILE_MODE, resolveInstallDir } = require("./paths");
+const { loadPricingFeed, calculateEstimatedUsd } = require("./pricing");
 
 const USAGE_CACHE_NAME = ".usage-cache.json";
+const USAGE_CACHE_VERSION = 2;
 // Reading databases stops for this refresh past this budget; the cache keeps
 // the totals and the rest is read on the next refresh.
 const READ_BUDGET_MS = 100;
 const DAY_MS = 86400000;
+const ACTIVE_SESSION_MS = 30 * 60 * 1000;
 // How many days back each widget looks, today included.
 const USAGE_PERIODS = { tokensToday: 1, tokensWeek: 7, tokensMonth: 30 };
 // Usage metadata is a few hundred bytes; anything this big isn't.
 const MAX_BLOB_BYTES = 4 * 1024 * 1024;
 const MAX_DEPTH = 8;
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_CONV_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 // Database opens, so tests can check that unchanged files aren't read again.
 const stats = { opens: 0 };
@@ -153,29 +156,79 @@ function timestamp(msg) {
   return seconds > 0 ? seconds * 1000 + Math.floor(number(msg, 2) / 1e6) : null;
 }
 
-// ModelUsage: 2 = input, 3 = total output; 11, 12 and 7 = response, provider
-// message and message IDs, the first one present names the response.
-function usageEntry(msg, ts) {
+// Field 2 of gen_metadata.data is repeated uint32 step_indices (packed or unpacked).
+function extractStepIndices(msg) {
+  const raw = msg?.fields.get(2);
+  if (!raw || raw.length === 0) {
+    return [];
+  }
+  const out = [];
+  for (const item of raw) {
+    if (typeof item === "number" && Number.isInteger(item) && item >= 0) {
+      out.push(item);
+    } else if (item instanceof Uint8Array) {
+      let pos = 0;
+      while (pos < item.length && out.length < 10000) {
+        let val;
+        [val, pos] = readVarint(item, pos);
+        if (Number.isInteger(val) && val >= 0) {
+          out.push(val);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// ModelUsage: 1 = model enum, 2 = input, 3 = total output, 4 = cache write,
+// 5 = cache read; 11, 12 and 7 = response, provider message and message IDs.
+function usageEntry(msg, ts, model = "", modelEnum = null) {
   if (!msg) {
     return null;
   }
   return {
     input: number(msg, 2),
     output: number(msg, 3),
+    cacheWrite: number(msg, 4),
+    cached: number(msg, 5),
+    model: model || "",
+    modelEnum: modelEnum ?? (number(msg, 1) || null),
     id: text(msg, 11) || text(msg, 12) || text(msg, 7),
     ts,
   };
 }
 
-// gen_metadata.data: GeneratorMetadata. 1 = chat-model message, whose 4 is
-// the usage, 17 the retries (each with its usage in 2) and 9 the generation
-// info (timestamp in 4).
-function generatorEntries(data) {
-  const chat = child(decodeMessage(data), 1);
-  const ts = timestamp(child(child(chat, 9), 4));
+// gen_metadata.data: GeneratorMetadata. 1 = chat-model message (3 = model enum,
+// 4 = usage, 9 = generation info with optional timestamp in 4, 17 = retries
+// with usage in 2, 19 = model ID string, 21 = display label), 2 = step_indices.
+function generatorEntries(data, stepTsByIdx, stepTsById) {
+  const top = decodeMessage(data);
+  const chat = child(top, 1);
+  if (!chat) {
+    return [];
+  }
+  const genTs = timestamp(child(child(chat, 9), 4));
+  let linkedTs = null;
+  if (stepTsByIdx && stepTsByIdx.size > 0) {
+    for (const sIdx of extractStepIndices(top)) {
+      const candidate = stepTsByIdx.get(sIdx);
+      if (candidate && (linkedTs === null || candidate > linkedTs)) {
+        linkedTs = candidate;
+      }
+    }
+  }
+  const model = text(chat, 19) || text(chat, 21);
+  const chatEnum = number(chat, 3) || null;
+  const resolveEntry = (uMsg) => {
+    const entry = usageEntry(uMsg, genTs, model, chatEnum);
+    if (entry && !entry.ts) {
+      entry.ts = (entry.id && stepTsById?.get(entry.id)) || linkedTs || null;
+    }
+    return entry;
+  };
   return [
-    usageEntry(child(chat, 4), ts),
-    ...nested(chat, 17).map((r) => usageEntry(child(r, 2), ts)),
+    resolveEntry(child(chat, 4)),
+    ...nested(chat, 17).map((r) => resolveEntry(child(r, 2))),
   ];
 }
 
@@ -184,10 +237,13 @@ function generatorEntries(data) {
 function stepEntries(data) {
   const step = decodeMessage(data);
   const ts = timestamp(child(step, 8)) ?? timestamp(child(step, 1));
-  return [
-    usageEntry(child(step, 9), ts),
-    ...nested(step, 28).map((r) => usageEntry(child(r, 2), ts)),
-  ];
+  return {
+    ts,
+    entries: [
+      usageEntry(child(step, 9), ts),
+      ...nested(step, 28).map((r) => usageEntry(child(r, 2), ts)),
+    ],
+  };
 }
 
 function blob(value) {
@@ -232,8 +288,9 @@ function recentDays(now, count, timeZone) {
   return [...keys];
 }
 
-// Input and output tokens per day in one conversation database.
-function readDatabase(file, timeZone, fallbackMs) {
+// Input, output, cached, cacheWrite tokens and estimated USD per day in one
+// conversation database.
+function readDatabase(file, timeZone, fallbackMs, pricingFeed) {
   const db = new sqlite.DatabaseSync(file, { readOnly: true });
   stats.opens += 1;
   try {
@@ -256,21 +313,40 @@ function readDatabase(file, timeZone, fallbackMs) {
       }
     }
 
+    // Read steps first so every gen_metadata row gets its real step timestamp
+    // (gen_metadata.chat.genInfo often omits timestamps in newer agy versions).
+    const stepTsByIdx = new Map();
+    const stepTsById = new Map();
+    const stepUsageEntries = [];
+    if (tables.has("steps")) {
+      for (const row of db.prepare("SELECT idx, metadata FROM steps ORDER BY idx ASC").all()) {
+        const data = blob(row.metadata);
+        if (!data) {
+          continue;
+        }
+        const parsed = stepEntries(data);
+        if (parsed.ts) {
+          stepTsByIdx.set(row.idx, parsed.ts);
+        }
+        for (const entry of parsed.entries) {
+          if (entry) {
+            if (entry.id && parsed.ts && !stepTsById.has(entry.id)) {
+              stepTsById.set(entry.id, parsed.ts);
+            }
+            stepUsageEntries.push(entry);
+          }
+        }
+      }
+    }
+
     const entries = [];
     for (const row of db.prepare("SELECT idx, data FROM gen_metadata ORDER BY idx ASC").all()) {
       const data = blob(row.data);
       if (data) {
-        entries.push(...generatorEntries(data));
+        entries.push(...generatorEntries(data, stepTsByIdx, stepTsById));
       }
     }
-    if (tables.has("steps")) {
-      for (const row of db.prepare("SELECT idx, metadata FROM steps ORDER BY idx ASC").all()) {
-        const data = blob(row.metadata);
-        if (data) {
-          entries.push(...stepEntries(data));
-        }
-      }
-    }
+    entries.push(...stepUsageEntries);
 
     // The same response can be in both tables and among the retries.
     const seen = new Set();
@@ -285,10 +361,27 @@ function readDatabase(file, timeZone, fallbackMs) {
         }
         seen.add(entry.id);
       }
-      const day = dayKey(entry.ts ?? conversationTs ?? fallbackMs, timeZone);
-      days[day] = days[day] || { input: 0, output: 0 };
+      const eventMs = entry.ts ?? conversationTs ?? fallbackMs;
+      const day = dayKey(eventMs, timeZone);
+      const usd =
+        calculateEstimatedUsd(
+          {
+            input: entry.input,
+            output: entry.output,
+            cached: entry.cached,
+            cacheWrite: entry.cacheWrite,
+            model: entry.model,
+            modelEnum: entry.modelEnum,
+            tsSeconds: Math.floor(eventMs / 1000),
+          },
+          pricingFeed
+        ) ?? 0;
+      days[day] = days[day] || { input: 0, output: 0, cached: 0, cacheWrite: 0, usd: 0 };
       days[day].input += entry.input;
       days[day].output += entry.output;
+      days[day].cached += entry.cached;
+      days[day].cacheWrite += entry.cacheWrite;
+      days[day].usd += usd;
     }
     return days;
   } finally {
@@ -307,9 +400,6 @@ function signature(file) {
     if (!stat.isFile()) {
       return null;
     }
-    // agy keeps every conversation, so this runs for each one on every refresh:
-    // a missing -wal file must not cost a thrown error, which doubles the time
-    // on Windows.
     let wal;
     try {
       wal = fs.statSync(`${file}-wal`, { throwIfNoEntry: false });
@@ -342,6 +432,10 @@ function cachePath() {
   }
 }
 
+function validTokenNumber(value) {
+  return Number.isFinite(value) && value >= 0 && value <= 1e15;
+}
+
 function validDays(days) {
   return (
     days !== null &&
@@ -350,9 +444,11 @@ function validDays(days) {
     Object.entries(days).every(
       ([day, tokens]) =>
         DAY_KEY.test(day) &&
-        ["input", "output"].every(
-          (key) => Number.isFinite(tokens?.[key]) && tokens[key] >= 0 && tokens[key] <= 1e15
-        )
+        validTokenNumber(tokens?.input) &&
+        validTokenNumber(tokens?.output) &&
+        (tokens?.cached === undefined || validTokenNumber(tokens.cached)) &&
+        (tokens?.cacheWrite === undefined || validTokenNumber(tokens.cacheWrite)) &&
+        (tokens?.usd === undefined || (Number.isFinite(tokens.usd) && tokens.usd >= 0 && tokens.usd <= 1e9))
     )
   );
 }
@@ -379,7 +475,11 @@ function readCache(file) {
       }
     }
   }
-  return { tz: typeof data?.tz === "string" ? data.tz : "", files };
+  return {
+    v: Number(data?.v) || 1,
+    tz: typeof data?.tz === "string" ? data.tz : "",
+    files,
+  };
 }
 
 function saveCache(file, cache) {
@@ -396,7 +496,7 @@ function saveCache(file, cache) {
 
 // Reads the databases changed since the cache was written, within the time
 // budget. Returns whether the cache changed.
-function refresh(cache, periodDays, timeZone) {
+function refresh(cache, periodDays, timeZone, pricingFeed) {
   let names;
   try {
     names = fs.readdirSync(conversationsDir());
@@ -432,11 +532,9 @@ function refresh(cache, periodDays, timeZone) {
       continue;
     }
     try {
-      files[key] = { ...sig, days: readDatabase(file, timeZone, sig.mtimeMs) };
+      files[key] = { ...sig, days: readDatabase(file, timeZone, sig.mtimeMs, pricingFeed) };
       changed = true;
     } catch (err) {
-      // Busy, locked, not agy's format: skipped until it changes again. No
-      // path or ID in the log.
       const code = typeof err?.code === "string" && /^[A-Z_]{1,40}$/.test(err.code) ? err.code : "";
       logWarning("USAGE_DB_UNREADABLE", code ? { code } : {});
       if (old) {
@@ -446,19 +544,52 @@ function refresh(cache, periodDays, timeZone) {
   }
 
   changed = changed || Object.keys(files).length !== Object.keys(cache.files).length;
+  cache.v = USAGE_CACHE_VERSION;
   cache.files = files;
   return changed;
 }
 
 function sum(cache, days) {
-  const total = { input: 0, output: 0 };
+  const total = { input: 0, output: 0, cached: 0, cacheWrite: 0, usd: 0 };
   for (const entry of Object.values(cache.files)) {
     for (const day of days) {
-      total.input += entry.days[day]?.input ?? 0;
-      total.output += entry.days[day]?.output ?? 0;
+      const d = entry.days[day];
+      if (!d) {
+        continue;
+      }
+      total.input += d.input ?? 0;
+      total.output += d.output ?? 0;
+      total.cached += d.cached ?? 0;
+      total.cacheWrite += d.cacheWrite ?? 0;
+      total.usd += d.usd ?? 0;
     }
   }
   return total;
+}
+
+function entryTotalUsd(entry) {
+  let usd = 0;
+  for (const d of Object.values(entry?.days || {})) {
+    usd += d?.usd ?? 0;
+  }
+  return usd;
+}
+
+function resolveSessionUsd(cache, conversationId, now) {
+  if (typeof conversationId === "string" && SAFE_CONV_ID.test(conversationId)) {
+    const file = path.join(conversationsDir(), `${conversationId}.db`);
+    const entry = cache.files[fileKey(file)];
+    if (entry) {
+      return entryTotalUsd(entry);
+    }
+  }
+  let newest = null;
+  for (const entry of Object.values(cache.files)) {
+    if (now - entry.mtimeMs <= ACTIVE_SESSION_MS && (!newest || entry.mtimeMs > newest.mtimeMs)) {
+      newest = entry;
+    }
+  }
+  return newest ? entryTotalUsd(newest) : 0;
 }
 
 function machineZone() {
@@ -469,33 +600,34 @@ function machineZone() {
   }
 }
 
-// { today, week } tokens ({ input, output } each), or null when no usage
-// widget is on the bar or node:sqlite is missing. Only the statusline itself
-// reads databases (read: true); previews use what the cache holds.
-function resolveUsage(config, { read = false } = {}) {
-  const periodDays = Math.max(
+// { today, week, month, sessionUsd } or null when no usage/cost widget needs
+// DB data or node:sqlite is missing. Only the statusline itself reads
+// databases (read: true); previews use what the cache holds.
+function resolveUsage(config, { read = false, conversationId = "", needSessionCost = false } = {}) {
+  const widgetPeriod = Math.max(
     0,
     ...(config?.widgets ?? []).map((widget) => USAGE_PERIODS[widget?.id] ?? 0)
   );
+  const periodDays = widgetPeriod || (needSessionCost ? 1 : 0);
   if (!periodDays) {
     return null;
   }
 
   try {
     const timeZone = config?.clock?.timeZone || "";
-    // Days are counted in this zone, so a cache made in another one is stale.
     const zone = timeZone || machineZone();
     const file = cachePath();
     let cache = readCache(file);
-    if (cache.tz !== zone) {
-      cache = { tz: zone, files: {} };
+    if (cache.tz !== zone || (read && cache.v !== USAGE_CACHE_VERSION)) {
+      cache = { v: USAGE_CACHE_VERSION, tz: zone, files: {} };
     }
 
     if (read) {
       if (!usageAvailable()) {
         return null;
       }
-      if (refresh(cache, periodDays, timeZone)) {
+      const pricingFeed = loadPricingFeed(resolveInstallDir());
+      if (refresh(cache, periodDays, timeZone, pricingFeed)) {
         saveCache(file, cache);
       }
     }
@@ -505,6 +637,7 @@ function resolveUsage(config, { read = false } = {}) {
       today: sum(cache, recentDays(now, 1, timeZone)),
       week: sum(cache, recentDays(now, 7, timeZone)),
       month: sum(cache, recentDays(now, 30, timeZone)),
+      sessionUsd: needSessionCost ? resolveSessionUsd(cache, conversationId, now) : 0,
     };
   } catch {
     return null;
@@ -517,6 +650,7 @@ function clearUsageCache() {
 
 module.exports = {
   USAGE_CACHE_NAME,
+  USAGE_CACHE_VERSION,
   USAGE_PERIODS,
   READ_BUDGET_MS,
   stats,

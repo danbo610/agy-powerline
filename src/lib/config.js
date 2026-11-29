@@ -219,6 +219,14 @@ function mergeConfig(raw) {
     result.maxWidth = maxWidth;
   }
 
+  if (raw?.hideRemSuffix === true) {
+    result.hideRemSuffix = true;
+  }
+
+  if (raw?.hide200kWarning === true) {
+    result.hide200kWarning = true;
+  }
+
   return result;
 }
 
