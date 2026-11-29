@@ -17,6 +17,8 @@
   },
   "files": [
     "src",
+    "scripts/sync-pricing.js",
+    "DEPLOY.md",
     "README.md",
     "llms.txt",
     "CHANGELOG.md",
