@@ -20,6 +20,7 @@ const { importCommand } = require("./cli/import");
 const { doctorCommand } = require("./cli/doctor");
 const { uninstallCommand } = require("./cli/uninstall");
 const { reportCommand } = require("./cli/report");
+const { usageCommand } = require("./cli/usage");
 const {
   setConfigDir,
   readConfigFile,
@@ -217,6 +218,39 @@ const COMMANDS = [
       },
     },
     run: (_arg, opts) => uninstallCommand(opts),
+  },
+  {
+    name: "usage",
+    aliases: ["stats"],
+    arg: "[period]",
+    description:
+      "Interactive TUI or static report of token usage, API cost estimates, and model breakdown (today, 7d, 30d, all)",
+    options: {
+      by: {
+        type: "string",
+        value: "<metric>",
+        help: "trend chart metric: token, req, or cost (default: token)",
+      },
+      source: {
+        type: "string",
+        value: "<src>",
+        help: "data source: all, cli, or app (default: all)",
+      },
+      once: {
+        type: "boolean",
+        short: "1",
+        help: "print once and exit instead of entering interactive TUI",
+      },
+      json: {
+        type: "boolean",
+        help: "output structured usage report as JSON",
+      },
+      "no-color": {
+        type: "boolean",
+        help: "disable ANSI colors",
+      },
+    },
+    run: (arg, opts) => usageCommand(arg, opts),
   },
   {
     name: "render",

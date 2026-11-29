@@ -28,6 +28,7 @@
 - `npx agy-powerline import <file>` — Load a config after showing changes (`--merge`).
 - `npx agy-powerline doctor` — Check the install and explain what's wrong.
 - `npx agy-powerline report` — Write a privacy-safe bug report.
+- `npx agy-powerline usage [period]` — Open the interactive usage analytics TUI or print a static report (`today`, `7d`, `30d`, `all`).
 - `npx agy-powerline uninstall [--delete]` — Remove it from agy (`--delete` also removes its files).
 - `npx agy-powerline render --demo` — Print the bar with sample data.
 

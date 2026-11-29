@@ -218,6 +218,7 @@ Un widget sin nada que mostrar se oculta automáticamente. Los widgets se pueden
 | `npx agy-powerline import <file>`                  | Carga una configuración, mostrando previamente los cambios (`--merge`) |
 | `npx agy-powerline doctor`                         | Comprueba la instalación y explica posibles problemas                  |
 | `npx agy-powerline report`                         | Genera un informe de errores seguro para la privacidad                 |
+| `npx agy-powerline usage [period]`                 | Abre el panel interactivo de uso o imprime un informe (`today`, `7d`, `30d`, `all`) |
 | `npx agy-powerline uninstall [--delete]`           | Desinstala la barra de agy (`--delete` también elimina sus archivos)   |
 | `npx agy-powerline render --demo`                  | Imprime la barra con datos de ejemplo                                  |
 

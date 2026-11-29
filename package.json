@@ -3,7 +3,8 @@
   "version": "2.0.1",
   "description": "agy statusline for Google Antigravity CLI: live Google Gemini (Hydrogen, Neon, Argon, Carbon, Flash) and Anthropic (Claude/Sonnet) quota pacing, git, themes and an interactive TUI configurator",
   "bin": {
-    "agy-powerline": "src/index.js"
+    "agy-powerline": "src/index.js",
+    "agy-usage": "src/cli/usage-bin.js"
   },
   "author": "Wassim AZI (https://github.com/wassim-azi)",
   "repository": {
@@ -29,6 +30,7 @@
     "preset": "node src/index.js preset",
     "init": "node src/index.js init",
     "doctor": "node src/index.js doctor",
+    "usage": "node src/index.js usage",
     "uninstall": "node src/index.js uninstall",
     "test": "node --test tests/shared.js && node --test tests/platform.js",
     "test:shared": "node --test tests/shared.js",

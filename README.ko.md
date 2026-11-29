@@ -218,6 +218,7 @@ npx agy-powerline init --language ko
 | `npx agy-powerline import <file>`                  | 변경 내용을 보여준 뒤 구성 불러오기(`--merge`)                            |
 | `npx agy-powerline doctor`                         | 설치 상태 확인과 문제 설명                                                |
 | `npx agy-powerline report`                         | 개인정보를 포함하지 않는 버그 리포트 작성                                 |
+| `npx agy-powerline usage [period]`                 | 대화형 사용량 대시보드를 열거나 기간별 리포트 출력(`today`, `7d`, `30d`, `all`) |
 | `npx agy-powerline uninstall [--delete]`           | agy에서 제거(`--delete`는 파일도 삭제)                                    |
 | `npx agy-powerline render --demo`                  | 샘플 데이터로 바 출력                                                     |
 

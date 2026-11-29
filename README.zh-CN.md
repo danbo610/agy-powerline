@@ -218,6 +218,7 @@ npx agy-powerline init --language zh-CN
 | `npx agy-powerline import <file>`                  | 显示变更内容后加载配置（`--merge`）                             |
 | `npx agy-powerline doctor`                         | 检查安装并说明问题所在                                          |
 | `npx agy-powerline report`                         | 生成保护隐私的错误报告                                          |
+| `npx agy-powerline usage [period]`                 | 打开交互式用量统计面板或静态打印报告（`today`、`7d`、`30d`、`all`） |
 | `npx agy-powerline uninstall [--delete]`           | 从 agy 中移除（`--delete` 会同时删除其文件）                    |
 | `npx agy-powerline render --demo`                  | 用示例数据打印状态栏                                            |
 

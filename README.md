@@ -206,6 +206,7 @@ A widget with nothing to show hides itself. Widgets can be recolored, renamed, g
 | `npx agy-powerline import <file>`                  | Load a config, after showing what changes (`--merge`)                  |
 | `npx agy-powerline doctor`                         | Check the install and explain what's wrong                             |
 | `npx agy-powerline report`                         | Write a privacy-safe bug report                                        |
+| `npx agy-powerline usage [period]`                 | Open the interactive usage TUI or print a period report (`today`, `7d`, `30d`, `all`) |
 | `npx agy-powerline uninstall [--delete]`           | Remove it from agy (`--delete` also removes its files)                 |
 | `npx agy-powerline render --demo`                  | Print the bar with sample data                                         |
 

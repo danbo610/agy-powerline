@@ -218,6 +218,7 @@ Ein Widget ohne anzuzeigende Daten blendet sich automatisch aus. Widgets lassen 
 | `npx agy-powerline import <file>`                  | Konfiguration nach Anzeige der Änderungen laden (`--merge`)                      |
 | `npx agy-powerline doctor`                         | Installation prüfen und gefundene Probleme erklären                              |
 | `npx agy-powerline report`                         | Datenschutzfreundlichen Fehlerbericht erstellen                                  |
+| `npx agy-powerline usage [period]`                 | Interaktives Nutzungs-Dashboard öffnen oder Bericht ausgeben (`today`, `7d`, `30d`, `all`) |
 | `npx agy-powerline uninstall [--delete]`           | Aus agy entfernen (`--delete` löscht auch die zugehörigen Dateien)               |
 | `npx agy-powerline render --demo`                  | Die Leiste mit Beispieldaten ausgeben                                            |
 

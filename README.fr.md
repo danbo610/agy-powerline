@@ -218,6 +218,7 @@ Un widget qui n’a rien à afficher se masque automatiquement. Vous pouvez pers
 | `npx agy-powerline import <file>`                  | Charger une configuration, après avoir montré ce qui change (`--merge`)             |
 | `npx agy-powerline doctor`                         | Vérifier l’installation et expliquer les éventuels problèmes                        |
 | `npx agy-powerline report`                         | Générer un rapport de bogue respectueux de la vie privée                            |
+| `npx agy-powerline usage [period]`                 | Ouvrir le tableau de bord d’utilisation interactif ou afficher un rapport (`today`, `7d`, `30d`, `all`) |
 | `npx agy-powerline uninstall [--delete]`           | Retirer la barre d’état d’agy (`--delete` supprime aussi ses fichiers)              |
 | `npx agy-powerline render --demo`                  | Afficher la barre avec des données d’exemple                                        |
 
