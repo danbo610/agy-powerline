@@ -404,7 +404,7 @@ function formatUsage(tokens, widget = {}, ascii = false, lang) {
   const value = widget?.split ? formatTokenSplit(input, output, ascii, lang) : formatTokens(total);
   const usd = widget?.showCost === true ? Number(tokens?.usd) : NaN;
   const costSuffix =
-    Number.isFinite(usd) && usd > 0 ? ` (~${formatUsd(usd)})` : "";
+    Number.isFinite(usd) && usd > 0 ? ` (${formatUsd(usd)})` : "";
   const budget = widget?.budget;
   const pct =
     typeof budget === "number" && Number.isFinite(budget) && budget > 0

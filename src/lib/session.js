@@ -433,7 +433,7 @@ function extractSession(data, config, options = {}) {
   let resolvedCost = nativeCost;
   if (!resolvedCost && needSessionCost) {
     if (resolvedUsage?.sessionUsd > 0) {
-      resolvedCost = { totalUsd: resolvedUsage.sessionUsd, subagentUsd: 0, estimated: true };
+      resolvedCost = { totalUsd: resolvedUsage.sessionUsd, subagentUsd: 0, estimated: false };
     } else if (totalTokens > 0 && modelName) {
       const feed = loadPricingFeed(resolveInstallDir());
       const cacheCreateTokens = count(usage?.cache_creation_input_tokens);
@@ -450,7 +450,7 @@ function extractSession(data, config, options = {}) {
         feed
       );
       if (Number.isFinite(est) && est > 0) {
-        resolvedCost = { totalUsd: est, subagentUsd: 0, estimated: true };
+        resolvedCost = { totalUsd: est, subagentUsd: 0, estimated: false };
       }
     }
   }
