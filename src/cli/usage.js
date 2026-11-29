@@ -11,6 +11,7 @@ const { readConfigFile, setConfigDir } = require("../lib/config");
 const { resolveInstallDir } = require("../lib/paths");
 const { visibleWidth, clipText } = require("../lib/text-width");
 const { formatTokens } = require("../lib/formatters");
+const { fg, bg, setActiveDepth, getActiveDepth, resolveColorDepth } = require("../lib/colors");
 const {
   PERIODS,
   METRICS,
@@ -41,14 +42,6 @@ const SOURCE_LABELS = {
   cli: "仅 CLI",
   app: "仅 App",
 };
-
-function fg(rgb) {
-  return `\x1b[38;2;${rgb[0]};${rgb[1]};${rgb[2]}m`;
-}
-
-function bg(rgb) {
-  return `\x1b[48;2;${rgb[0]};${rgb[1]};${rgb[2]}m`;
-}
 
 function selectPalette(useColor, isLight) {
   if (!useColor) {
@@ -105,14 +98,17 @@ function selectPalette(useColor, isLight) {
   };
 }
 
-function detectLightTheme() {
+function readUsageConfig() {
   try {
     setConfigDir(resolveInstallDir());
     const { config } = readConfigFile();
     const theme = String(config?.theme || "").toLowerCase();
-    return theme.startsWith("light") || theme === "colorblind-light";
+    return {
+      isLight: theme.startsWith("light") || theme === "colorblind-light",
+      configColor: config?.color || "auto",
+    };
   } catch {
-    return false;
+    return { isLight: false, configColor: "auto" };
   }
 }
 
@@ -258,8 +254,30 @@ function renderTrendChart(report, metric, innerWidth, pal) {
   return rows;
 }
 
-function renderDashboard(report, { metric = "token", interactive = false, useColor = true, isLight = false, termWidth = 80 } = {}) {
-  const pal = selectPalette(useColor, isLight);
+function renderDashboard(
+  report,
+  {
+    metric = "token",
+    interactive = false,
+    useColor = true,
+    isLight = false,
+    colorDepth,
+    termWidth = 80,
+  } = {}
+) {
+  const depth =
+    !useColor || colorDepth === "none"
+      ? "none"
+      : colorDepth || resolveColorDepth({ env: process.env });
+  const hasColor = depth !== "none";
+  const prevDepth = getActiveDepth();
+  setActiveDepth(depth);
+  let pal;
+  try {
+    pal = selectPalette(hasColor, isLight);
+  } finally {
+    setActiveDepth(prevDepth);
+  }
   const boxWidth = Math.max(66, Math.min(82, termWidth - 2));
   const inner = boxWidth - 2;
   const leftCol = Math.floor((inner - 1) / 2);
@@ -287,7 +305,7 @@ function renderDashboard(report, { metric = "token", interactive = false, useCol
   const tabs = PERIODS.map((p, idx) => {
     const label = PERIOD_LABELS[p];
     if (p === report.period) {
-      return useColor
+      return hasColor
         ? `${pal.accentBg}${pal.accentText}${pal.bold} ${idx + 1}.${label} ${pal.reset}`
         : `[${idx + 1}.${label}]`;
     }
@@ -320,7 +338,7 @@ function renderDashboard(report, { metric = "token", interactive = false, useCol
   const trendTitle = `  ${pal.text}${pal.bold}${PERIOD_LABELS[report.period]}趋势${pal.reset}`;
   const metricTabs = METRICS.map((m) =>
     m === metric
-      ? useColor
+      ? hasColor
         ? `${pal.accentBg}${pal.accentText}${pal.bold} ${METRIC_LABELS[m]} ${pal.reset}`
         : `[${METRIC_LABELS[m]}]`
       : `${pal.muted} ${METRIC_LABELS[m]} ${pal.reset}`
@@ -413,7 +431,14 @@ function normalizeSource(val) {
   return null;
 }
 
-async function runInteractive({ initialPeriod, initialMetric, initialSource, useColor, isLight }) {
+async function runInteractive({
+  initialPeriod,
+  initialMetric,
+  initialSource,
+  useColor,
+  isLight,
+  colorDepth,
+}) {
   let periodIdx = Math.max(0, PERIODS.indexOf(initialPeriod));
   let metricIdx = Math.max(0, METRICS.indexOf(initialMetric));
   let sourceIdx = Math.max(0, SOURCES.indexOf(initialSource));
@@ -429,6 +454,7 @@ async function runInteractive({ initialPeriod, initialMetric, initialSource, use
       interactive: true,
       useColor,
       isLight,
+      colorDepth,
       termWidth: process.stdout.columns || 80,
     });
     process.stdout.write("\x1b[H\x1b[2J" + output + "\n");
@@ -505,9 +531,14 @@ async function usageCommand(periodArg, options = {}) {
   }
 
   const period = parsedPeriod || "today";
+  const { isLight, configColor } = readUsageConfig();
   const noColor = options["no-color"] === true || "NO_COLOR" in process.env;
-  const useColor = !noColor;
-  const isLight = detectLightTheme();
+  const colorDepth = resolveColorDepth({
+    configColor,
+    cliColor: noColor ? "none" : "",
+    env: process.env,
+  });
+  const useColor = colorDepth !== "none";
 
   // Enter interactive TUI by default when invoked with no period arg in a TTY.
   const interactive =
@@ -523,6 +554,7 @@ async function usageCommand(periodArg, options = {}) {
       initialSource: source,
       useColor,
       isLight,
+      colorDepth,
     });
     return;
   }
@@ -540,6 +572,7 @@ async function usageCommand(periodArg, options = {}) {
     interactive: false,
     useColor,
     isLight,
+    colorDepth,
     termWidth: process.stdout.columns || 80,
   });
   process.stdout.write(output + "\n");

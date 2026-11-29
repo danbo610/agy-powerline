@@ -109,7 +109,7 @@ async function themeCommand(name, options = {}) {
   }
 
   if (!name || options.list) {
-    const depth = resolveColorDepth({ configColor: config.color });
+    const depth = resolveColorDepth({ configColor: config.color, env: process.env });
     const ascii = resolveAscii(config);
     const aliases = getThemeAliases();
 

@@ -13,6 +13,7 @@ const {
   rgbToAnsi256,
 } = require("../../src/lib/shared");
 const { METER_STYLE_IDS } = require("../../src/lib/widget-style");
+const { renderDashboard } = require("../../src/cli/usage");
 
 async function run() {
   const base = {
@@ -80,6 +81,19 @@ async function run() {
     resolveColorDepth({ configColor: "auto", env: { COLORTERM: "truecolor" } }) === "truecolor"
   );
   record(
+    "Apple_Terminal resolves to 256 even without TERM or with COLORTERM",
+    resolveColorDepth({ configColor: "auto", env: { TERM_PROGRAM: "Apple_Terminal" } }) ===
+      "256" &&
+      resolveColorDepth({
+        configColor: "auto",
+        env: { TERM_PROGRAM: "Apple_Terminal", COLORTERM: "truecolor" },
+      }) === "256" &&
+      resolveColorDepth({
+        configColor: "auto",
+        env: { TERM_PROGRAM: "Apple_Terminal", TERM: "dumb" },
+      }) === "none"
+  );
+  record(
     "empty env keeps historical truecolor default",
     resolveColorDepth({ configColor: "auto", env: {} }) === "truecolor"
   );
@@ -102,6 +116,38 @@ async function run() {
       const merged = mergeConfig({ ascii: true, color: "256" });
       return merged.ascii === true && merged.color === "256";
     })()
+  );
+
+  const sampleReport = {
+    period: "today",
+    source: "all",
+    updatedAt: Date.now(),
+    total: 1000,
+    input: 800,
+    cached: 0,
+    output: 200,
+    reqs: 1,
+    conversations: 1,
+    cliConversations: 1,
+    appConversations: 0,
+    usd: 0.01,
+    avgUsdPerReq: 0.01,
+    cacheHitPct: 0,
+    savedUsd: 0,
+    pricingVersion: "2026-11-19-r2",
+    trend: { kind: "hourly", labels: ["00h"], values: { token: [1000], req: [1], cost: [0.01] } },
+    models: [{ model: "gemini-4-hydrogen", total: 1000, reqs: 1, usd: 0.01, sharePct: 100 }],
+  };
+  const dash256 = renderDashboard(sampleReport, { isLight: true, colorDepth: "256" });
+  const dashTrue = renderDashboard(sampleReport, { isLight: true, colorDepth: "truecolor" });
+  const dashPlain = renderDashboard(sampleReport, { isLight: true, useColor: false });
+  record(
+    "usage dashboard honors 256, truecolor, and no-color depths",
+    /38;5;/.test(dash256) &&
+      !/38;2;/.test(dash256) &&
+      !/48;2;/.test(dash256) &&
+      /38;2;/.test(dashTrue) &&
+      !/\x1b\[(38|48);/.test(dashPlain)
   );
 }
 

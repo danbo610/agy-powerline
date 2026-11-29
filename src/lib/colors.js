@@ -37,6 +37,16 @@ function detectColorDepth(env = {}) {
     return "none";
   }
 
+  if (String(env?.TERM ?? "").trim() === "dumb") {
+    return "none";
+  }
+
+  // macOS Terminal.app supports 256-color SGR but not 24-bit TrueColor;
+  // passing 38;2;R;G;B causes its parser to misinterpret RGB bytes as SGR codes.
+  if (String(env?.TERM_PROGRAM ?? "").trim() === "Apple_Terminal") {
+    return "256";
+  }
+
   const colorterm = String(env?.COLORTERM ?? "").trim();
 
   if (/^(truecolor|24bit)$/i.test(colorterm)) {
@@ -45,10 +55,6 @@ function detectColorDepth(env = {}) {
 
   if (/256colou?r/i.test(`${env?.TERM ?? ""} ${colorterm}`)) {
     return "256";
-  }
-
-  if (String(env?.TERM ?? "").trim() === "dumb") {
-    return "none";
   }
 
   return "truecolor";
