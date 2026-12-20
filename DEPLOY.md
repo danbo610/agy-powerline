@@ -36,7 +36,7 @@ npm install -g ./agy-powerline-2.0.1.tgz
 或者在目标电脑直接通过 GitHub Release URL 一步安装：
 
 ```bash
-npm install -g https://github.com/danbo610/agy-powerline/releases/download/v2.0.1-danbo.1/agy-powerline-2.0.1.tgz
+npm install -g https://github.com/danbo610/agy-powerline/releases/download/v2.0.1-danbo.2/agy-powerline-2.0.1.tgz
 ```
 
 > **提示（不想污染全局 npm 时）**：也可以直接解压后用 Node 运行：
@@ -181,7 +181,7 @@ agy-usage all --json
 
 ## 五、同步最新模型定价表（可选）
 
-安装包已内置最新定价表（`2026-11-19-r2`），无需联网即可使用。若后续有新模型发布，可手动同步 GravityBox 远端定价表到 `~/.agy-powerline/.pricing-feed.json`：
+安装包已内置最新定价表（`2026-12-19-r2`，含 Gemini Helium / Neon / Carbon / Hydrogen / Claude 5.5 等），无需联网即可使用。若后续有新模型发布，可手动同步 GravityBox 远端定价表到 `~/.agy-powerline/.pricing-feed.json`：
 
 ```bash
 # 通过源码目录或 npm 全局安装目录运行

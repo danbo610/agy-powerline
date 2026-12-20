@@ -18,11 +18,129 @@ const DEFAULT_PRICING_FEED_URLS = [
 
 // Fallback map for numeric model enums seen in Antigravity conversation protobufs.
 const MODEL_ENUM_MAP = {
+  1427: "gemini-4-carbon",
+  1468: "gemini-4-neon",
   1532: "gemini-4-neon",
+  1535: "gemini-4-neon",
 };
 
 const SUFFIX_VARIANT_RE =
   /^(?:tiered(?:-(?:extra-high|extra-low|xhigh|extra|high|medium|low|minimal|max|thinking|latest|preview|trial))?|(?:extra-high|extra-low|xhigh|extra|high|medium|low|minimal|max|thinking|latest|preview|trial|\d{8}|\d{4}-\d{2}-\d{2}|\d{3}))(?:-thinking)?(?:-(?:\d{8}|\d{4}-\d{2}-\d{2}|\d{2}-\d{2}))?$/;
+
+const NON_CODENAME_GEMINI_TOKENS = new Set([
+  "pro",
+  "flash",
+  "ultra",
+  "nano",
+  "omni",
+  "live",
+  "exp",
+  "experimental",
+  "latest",
+  "preview",
+  "trial",
+  "default",
+  "thinking",
+  "robotics",
+  "code",
+  "vision",
+  "chat",
+  "text",
+  "base",
+  "mini",
+  "lite",
+  "fast",
+  "plus",
+  "max",
+  "high",
+  "medium",
+  "low",
+  "extra",
+  "xhigh",
+  "xlow",
+  "tiered",
+  "control",
+  "batch",
+  "audio",
+  "realtime",
+  "image",
+  "video",
+  "tts",
+  "stt",
+  "transcribe",
+  "embed",
+  "search",
+  "moderation",
+  "computer",
+  "cyber",
+  "deep",
+  "grounding",
+  "learnlm",
+  "imagen",
+  "veo",
+  "lyria",
+  "gemma",
+]);
+
+const GEMINI_VERSION_SEGMENT_RE = /^\d+(?:\.\d+)?$/;
+const GEMINI_CODENAME_SEGMENT_RE = /^[a-z]{3,20}$/;
+
+function resolveUniqueGeminiCodenameCandidate(lower, sortedCandidateKeys) {
+  if (!lower.startsWith("gemini-")) {
+    return null;
+  }
+  const parts = lower.split("-");
+  if (parts.length < 2) {
+    return null;
+  }
+
+  let isVersioned = false;
+  let codename = "";
+  let suffix = "";
+  if (
+    parts.length >= 3 &&
+    GEMINI_VERSION_SEGMENT_RE.test(parts[1]) &&
+    GEMINI_CODENAME_SEGMENT_RE.test(parts[2])
+  ) {
+    isVersioned = true;
+    codename = parts[2];
+    suffix = parts.slice(3).join("-");
+  } else if (GEMINI_CODENAME_SEGMENT_RE.test(parts[1])) {
+    codename = parts[1];
+    suffix = parts.slice(2).join("-");
+  } else {
+    return null;
+  }
+
+  if (NON_CODENAME_GEMINI_TOKENS.has(codename)) {
+    return null;
+  }
+  if (suffix && !SUFFIX_VARIANT_RE.test(suffix)) {
+    return null;
+  }
+
+  if (isVersioned) {
+    const unversionedKey = `gemini-${codename}`;
+    return sortedCandidateKeys.includes(unversionedKey) ? unversionedKey : null;
+  }
+
+  let uniqueMatch = null;
+  for (const key of sortedCandidateKeys) {
+    const kp = key.split("-");
+    if (
+      kp.length === 3 &&
+      kp[0] === "gemini" &&
+      GEMINI_VERSION_SEGMENT_RE.test(kp[1]) &&
+      kp[2] === codename
+    ) {
+      if (uniqueMatch !== null && uniqueMatch !== key) {
+        return null;
+      }
+      uniqueMatch = key;
+    }
+  }
+  return uniqueMatch;
+}
 
 let cachedFeed = null;
 let cachedFeedDir = null;
@@ -144,6 +262,10 @@ function matchPricingKey(modelName, feed, modelEnum = null) {
       if (lower.startsWith(`${key}-`) && SUFFIX_VARIANT_RE.test(lower.slice(key.length + 1))) {
         return key;
       }
+    }
+    const codenameMatch = resolveUniqueGeminiCodenameCandidate(lower, table._sortedKeys);
+    if (codenameMatch && table.prices[codenameMatch]) {
+      return codenameMatch;
     }
   }
 
